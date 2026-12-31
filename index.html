@@ -140,11 +140,14 @@
   <div class="overlay" id="startOverlay">
     <h2>Feed the chomper. Dodge the ghosts.</h2>
     <p>
-      Your face becomes the chomper — it chomps peas, dodges four spooky
-      Halloween ghosts, and <b>wiggles in death throes</b> when caught.
-      Eat a big pea and chomp the ghosts yourself!
+      Your face becomes the chomper — it <b>rotates like Pac-Man</b> and chomps
+      peas (and your jawline) as it moves. Eat a big pea and chomp the ghosts
+      yourself! Tip: give the camera a <b>side profile</b> for the best chomp.
     </p>
     <div id="camWrap"><video id="cam" playsinline muted></video><div id="camRing"></div></div>
+    <div id="camPrompt" style="display:none;font-size:14px;color:#7ee787;max-width:340px;">
+      👉 Turn your head to the side — I want your <b>profile</b>, jaw and all! Then hit Snap.
+    </div>
     <button class="big-btn" id="camBtn">📷 Use my face</button>
     <button class="big-btn ghost-btn" id="skipBtn">Skip — use the drawn face</button>
     <div id="hint">
@@ -311,6 +314,8 @@ const game = {
   frightDur: 7,
   bannerT: 0,            // "LEVEL N" banner timer
   t: 0,                  // global clock (seconds)
+  scatterPhase: true,    // ghosts retreat to corners...
+  waveT: 7,              // ...then chase for a while, alternating
 };
 const player = {
   x: 0, y: 0, col: 9, col2: 0, row: 12, dir: null, nextDir: null,
@@ -318,10 +323,10 @@ const player = {
   moving: false,
 };
 const GHOST_DEFS = [
-  { name: 'Grump',   color: '#a06cff', style: 'chase',    col: 8,  row: 10, release: 0.5 },
-  { name: 'Cackle',  color: '#6ee7a0', style: 'ambush',   col: 12, row: 10, release: 3.0 },
-  { name: 'Shade',   color: '#ff6b8a', style: 'patrol',   col: 8,  row: 12, release: 5.5 },
-  { name: 'Wisp',    color: '#ffa94d', style: 'random',   col: 12, row: 12, release: 8.0 },
+  { name: 'Grump',   color: '#a06cff', style: 'chase',    col: 8,  row: 10, release: 0.5, corner: { col: 0,  row: 0  } },
+  { name: 'Cackle',  color: '#6ee7a0', style: 'ambush',   col: 10, row: 10, release: 2.5, corner: { col: 18, row: 0  } },
+  { name: 'Shade',   color: '#ff6b8a', style: 'patrol',   col: 8,  row: 12, release: 4.5, corner: { col: 0,  row: 20 } },
+  { name: 'Wisp',    color: '#ffa94d', style: 'random',   col: 10, row: 12, release: 6.5, corner: { col: 18, row: 20 } },
 ];
 
 // ---------- Audio (Web Audio API) ----------
@@ -360,11 +365,11 @@ function initMaze() {
 }
 
 function resetPositions() {
-  const pCenter = cellCenter(9, 12);
+  const pCenter = cellCenter(9, 17);   // start below the pen, not inside it
   player.x = pCenter.x;
   player.y = pCenter.y;
   player.col = 9;
-  player.row = 12;
+  player.row = 17;
   player.dir = null;
   player.nextDir = null;
   player.moving = false;
@@ -380,7 +385,7 @@ function resetPositions() {
       eaten: false,
       released: false,
       releaseTimer: g.release,
-      scatterTarget: { col: g.col < 9 ? 0 : 18, row: g.col < 9 ? 0 : 20 },
+      scatterTarget: { ...g.corner },
       deathWiggle: 0,
     };
   });
@@ -405,6 +410,9 @@ function getGhostTarget(ghost) {
   if (ghost.frightened) {
     // Random direction when frightened
     return null;
+  }
+  if (game.scatterPhase) {
+    return ghost.scatterTarget;   // everyone backs off to their corner
   }
   if (ghost.style === 'chase') {
     return { col: player.col, row: player.row };
@@ -441,9 +449,12 @@ function moveGhost(ghost, dt) {
       advanceGhost(ghost, dt);
     }
     if (ghost.col === 9 && ghost.row === 10) {
+      // Back home — rest in the pen briefly, then rejoin the hunt
       ghost.eaten = false;
       ghost.frightened = false;
       ghost.dir = null;
+      ghost.released = false;
+      ghost.releaseTimer = 1.0;
     }
     return;
   }
@@ -520,7 +531,7 @@ function advanceGhost(ghost, dt) {
 
 // ---------- Player ----------
 const PLAYER_SPEED = 5.5;   // tiles/sec
-const GHOST_SPEED = 4.5;
+const GHOST_SPEED = 4.9;
 
 function movePlayer(dt) {
   const dir = player.nextDir || player.dir;
@@ -697,6 +708,13 @@ function render() {
     }
   }
 
+  // Ghost pen — their home in the middle of the maze, with a gate
+  ctx.strokeStyle = 'rgba(255,150,205,0.4)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(7 * TILE + 1, 10 * TILE + 1, 5 * TILE - 2, 3 * TILE - 2);
+  ctx.fillStyle = '#ffb3d9';
+  ctx.fillRect(9 * TILE + 5, 10 * TILE - 1, TILE - 10, 3);
+
   // Peas and power pellets
   for (let r = 0; r < ROWS; r++) {
     if (!mazeGrid[r]) continue;   // maze not initialized yet (start screen)
@@ -754,7 +772,7 @@ function drawPlayer() {
   const r = TILE * 0.45;
 
   // Mouth chomp animation
-  const chompAngle = player.moving ? Math.abs(Math.sin(game.t * 12)) * 0.35 : 0;
+  const chompAngle = player.moving ? Math.abs(Math.sin(game.t * 12)) * 0.5 : 0;
 
   ctx.save();
   ctx.translate(x, y);
@@ -773,13 +791,14 @@ function drawPlayer() {
   ctx.drawImage(faceCanvas, -r, -r, r * 2, r * 2);
   ctx.restore();
 
-  // Mouth wedge
+  // Mouth wedge — bites a Pac-Man chunk out of the face, toward the
+  // direction of travel (with a side-profile photo, it chomps the jawline)
   if (chompAngle > 0) {
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.arc(0, 0, r + 2, -chompAngle, chompAngle);
     ctx.closePath();
-    ctx.fillStyle = '#0d0724';
+    ctx.fillStyle = '#2a0f45';
     ctx.fill();
   }
 
@@ -874,6 +893,13 @@ function gameLoop(timestamp) {
   if (game.state === 'playing') {
     // Banner timer
     if (game.bannerT > 0) game.bannerT -= dt;
+
+    // Scatter/chase wave cycle
+    game.waveT -= dt;
+    if (game.waveT <= 0) {
+      game.scatterPhase = !game.scatterPhase;
+      game.waveT = game.scatterPhase ? 7 : 20;
+    }
 
     // Fright timer
     if (game.frightT > 0) {
@@ -992,8 +1018,16 @@ function restart() {
 
 // ---------- Wire buttons ----------
 document.getElementById('camBtn').addEventListener('click', async () => {
+  if (camStream) {           // camera already live — second click snaps the shot
+    captureFace();
+    return;
+  }
   const ok = await startCamera();
-  if (ok) captureFace();
+  if (ok) {
+    const btn = document.getElementById('camBtn');
+    btn.textContent = '📸 Snap!';
+    document.getElementById('camPrompt').style.display = 'block';
+  }
 });
 
 document.getElementById('skipBtn').addEventListener('click', () => {
