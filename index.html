@@ -505,8 +505,8 @@ function advanceGhost(ghost, dt) {
   const d = DIRV[ghost.dir];
   if (!d) return;
   const speed = GHOST_SPEED;
-  const nx = ghost.x + d.x * speed * dt;
-  const ny = ghost.y + d.y * speed * dt;
+  const nx = ghost.x + d.x * speed * TILE * dt;
+  const ny = ghost.y + d.y * speed * TILE * dt;
   const nc = Math.floor(nx / TILE);
   const nr = Math.floor(ny / TILE);
 
